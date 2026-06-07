@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RECARO Smart SCU - Premium Control Suite</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: #06080c; color: #ffffff; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+
+        /* --- AMBIENT MODE BACKGROUND (FEEDBACK: Heonjung Kim — context-based color modes) --- */
+        body.ambient-sleep   { background-color: #040410; transition: background-color 2s ease; }
+        body.ambient-rest    { background-color: #120a04; transition: background-color 2s ease; }
+        body.ambient-active  { background-color: #040e08; transition: background-color 2s ease; }
+        body.ambient-standard { background-color: #06080c; transition: background-color 2s ease; }
+
+        .scu-container {
+            width: 1000px; height: 540px; border: 1px solid #1e293b; background-color: #0b0f19;
+            border-radius: 16px; padding: 30px; display: flex; box-shadow: 0 30px 60px rgba(0,0,0,0.8);
+            position: relative; overflow: hidden;
+            transition: background-color 2s ease;
+        }
+        .scu-container.ambient-sleep  { background-color: #07071a; border-color: #1a1a40; }
+        .scu-container.ambient-rest   { background-color: #130c06; border-color: #3a2010; }
+        .scu-container.ambient-active { background-color: #061208; border-color: #103020; }
+
+        /* --- VIDEO LAYER --- */
+        .video-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #000000; z-index: 200; display: flex; justify-content: center; align-items: center;
+            transition: opacity 0.5s ease, transform 0.5s ease; opacity: 1; pointer-events: all;
+        }
+        .video-overlay.hidden { opacity: 0; pointer-events: none; transform: scale(1.02); }
+        .video-player-canvas { width: 100%; height: 100%; object-fit: cover; }
+        .video-skip-btn {
+            position: absolute; bottom: 30px; right: 30px; background: rgba(15, 23, 42, 0.75);
+            color: #00d2ff; border: 1px solid rgba(0, 210, 255, 0.4); backdrop-filter: blur(8px);
+            padding: 12px 24px; border-radius: 30px; font-weight: bold; font-size: 13px;
+            cursor: pointer; letter-spacing: 1px; text-transform: uppercase; transition: all 0.2s ease;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5); z-index: 210;
+        }
+        .video-skip-btn:hover { background: #00d2ff; color: #04060a; }
+
+        /* --- PASSENGER SURVEY (FEEDBACK: gender field added — Heonjung Kim) --- */
+        .survey-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(4, 6, 10, 0.95); backdrop-filter: blur(8px);
+            z-index: 100; display: flex; justify-content: center; align-items: center;
+            transition: all 0.4s ease; opacity: 1; pointer-events: all;
+        }
+        .survey-overlay.hidden { opacity: 0; pointer-events: none; }
+
+        /* FEEDBACK: One-screen-one-function flow (Heonjung Kim) — survey uses step-by-step pages */
+        .survey-card {
+            width: 440px; background: #0f172a; border: 1px solid #1e293b;
+            border-radius: 12px; padding: 30px; display: flex; flex-direction: column;
+            gap: 18px; box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+        }
+        .survey-header { text-align: center; border-bottom: 1px solid #1e293b; padding-bottom: 12px; }
+        .survey-header h2 { font-size: 18px; color: #00d2ff; letter-spacing: 1px; }
+        .survey-header p { font-size: 13px; color: #64748b; margin-top: 4px; }
+
+        /* FEEDBACK: Step indicator for one-screen-one-function (Heonjung Kim) */
+        .survey-steps {
+            display: flex; justify-content: center; gap: 8px; margin-bottom: 4px;
+        }
+        .step-dot {
+            width: 8px; height: 8px; border-radius: 50%; background: #1e293b;
+            transition: background 0.3s ease;
+        }
+        .step-dot.active { background: #00d2ff; }
+        .step-dot.done   { background: #10b981; }
+
+        /* FEEDBACK: Single step panel — only one visible at a time (Heonjung Kim) */
+        .survey-step-panel { display: none; flex-direction: column; gap: 14px; }
+        .survey-step-panel.visible { display: flex; }
+
+        .form-group { display: flex; flex-direction: column; gap: 6px; }
+        /* FEEDBACK: Large font labels for elderly users (Heonjung Kim) */
+        .form-group label {
+            font-size: 14px; font-weight: bold; color: #94a3b8;
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+        .form-group input, .form-group select {
+            background: #1e293b; border: 1px solid #334155; border-radius: 6px;
+            padding: 14px; color: #ffffff; font-size: 16px; outline: none; /* FEEDBACK: larger font */
+            transition: border 0.2s;
+        }
+        .form-group input:focus, .form-group select:focus { border-color: #00d2ff; }
+
+        /* FEEDBACK: Gender select options as large buttons (Heonjung Kim) */
+        .gender-selector { display: flex; gap: 10px; }
+        .gender-btn {
+            flex: 1; padding: 14px; background: #1e293b; border: 1px solid #334155;
+            border-radius: 8px; color: #94a3b8; font-size: 16px; cursor: pointer;
+            transition: all 0.2s; text-align: center;
+        }
+        .gender-btn.selected { border-color: #00d2ff; background: rgba(0,210,255,0.1); color: #00d2ff; }
+
+        /* FEEDBACK: Emoji-based condition options instead of text field (Heonjung Kim + Mijung Cho) */
+        .condition-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .condition-btn {
+            padding: 12px 8px; background: #1e293b; border: 1px solid #334155;
+            border-radius: 8px; color: #94a3b8; font-size: 13px; cursor: pointer;
+            transition: all 0.2s; text-align: center; line-height: 1.4;
+        }
+        .condition-btn .cond-emoji { font-size: 20px; display: block; margin-bottom: 4px; }
+        .condition-btn.selected { border-color: #00d2ff; background: rgba(0,210,255,0.1); color: #00d2ff; }
+
+        .step-nav-row { display: flex; gap: 10px; margin-top: 4px; }
+        .step-back-btn {
+            flex: 1; background: transparent; color: #64748b;
+            border: 1px solid #334155; padding: 14px; border-radius: 6px;
+            font-weight: bold; font-size: 14px; cursor: pointer; transition: all 0.2s;
+        }
+        .step-back-btn:hover { border-color: #475569; color: #94a3b8; }
+        .step-next-btn, .survey-submit-btn {
+            flex: 2; background: #00d2ff; color: #04060a; border: none;
+            padding: 14px; border-radius: 6px; font-weight: bold;
+            font-size: 14px; cursor: pointer; transition: all 0.2s;
+            text-transform: uppercase; letter-spacing: 1px;
+        }
+        .step-next-btn:hover, .survey-submit-btn:hover { background: #00b4db; }
+
+        /* FEEDBACK: Confirmation toast for completed actions (Heonjung Kim) */
+        .action-toast {
+            position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(60px);
+            background: #10b981; color: #fff; padding: 10px 22px;
+            border-radius: 30px; font-size: 13px; font-weight: 600;
+            box-shadow: 0 4px 20px rgba(16,185,129,0.4);
+            transition: transform 0.4s ease, opacity 0.4s ease;
+            opacity: 0; z-index: 50; white-space: nowrap;
+        }
+        .action-toast.visible { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+        /* --- DASHBOARD DRAWER --- */
+        .dashboard-drawer {
+            position: absolute; top: 0; left: -340px; width: 340px; height: 100%;
+            background-color: #080c14; border-right: 1px solid #1e293b;
+            padding: 25px; transition: left 0.4s cubic-bezier(0.25, 1, 0.5, 1);
+            z-index: 10; display: flex; flex-direction: column; gap: 16px;
+            box-shadow: 15px 0 30px rgba(0,0,0,0.5); overflow-y: auto;
+        }
+        .dashboard-drawer.open { left: 0; }
+
+        .drawer-toggle-tab {
+            position: absolute; right: -40px; top: 50%; transform: translateY(-50%);
+            width: 40px; height: 90px; background-color: #080c14; border: 1px solid #1e293b;
+            border-left: none; border-radius: 0 12px 12px 0; cursor: pointer;
+            display: flex; justify-content: center; align-items: center;
+            color: #00d2ff; font-weight: bold; font-size: 16px;
+            box-shadow: 5px 0 10px rgba(0,0,0,0.3); user-select: none;
+        }
+
+        .dashboard-section { display: flex; flex-direction: column; gap: 10px; }
+        .dashboard-title {
+            font-size: 11px; text-transform: uppercase; letter-spacing: 2px;
+            color: #64748b; font-weight: 700;
+        }
+
+        .preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+        .dash-btn {
+            background: #111827; border: 1px solid #1e293b; color: #f1f5f9;
+            padding: 12px; border-radius: 8px; font-size: 13px; font-weight: 600;
+            cursor: pointer; transition: all 0.2s ease;
+        }
+        .dash-btn:hover { border-color: #00d2ff; background: rgba(0,210,255,0.05); }
+        .dash-btn.auto-active {
+            border-color: #10b981 !important; background: rgba(16,185,129,0.15) !important;
+            color: #34d399 !important; box-shadow: 0 0 15px rgba(16,185,129,0.2);
+        }
+        .fatigue-btn {
+            background: #1a1013 !important; border: 1px solid #ef4444 !important;
+            color: #fca5a5 !important; padding: 12px; border-radius: 8px;
+            font-size: 13px; font-weight: bold; cursor: pointer; transition: all 0.2s;
+        }
+        .fatigue-btn:hover { background: #2d151b !important; box-shadow: 0 0 15px rgba(239,68,68,0.3); }
+
+        /* FEEDBACK: Condition preset buttons (Mijung Cho) */
+        .condition-preset-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .cond-preset-btn {
+            background: #0d1829; border: 1px solid #1e3a5f; color: #93c5fd;
+            padding: 10px 8px; border-radius: 8px; font-size: 12px; font-weight: 600;
+            cursor: pointer; transition: all 0.2s; text-align: center; line-height: 1.4;
+        }
+        .cond-preset-btn:hover { border-color: #3b82f6; background: rgba(59,130,246,0.1); }
+        .cond-preset-btn .p-emoji { display: block; font-size: 18px; margin-bottom: 3px; }
+
+        /* FEEDBACK: Sleep audio selector (Heonjung Kim) */
+        .audio-selector { display: flex; gap: 6px; }
+        .audio-btn {
+            flex: 1; background: #111827; border: 1px solid #1e293b; color: #94a3b8;
+            padding: 8px 4px; border-radius: 6px; font-size: 11px; cursor: pointer;
+            transition: all 0.2s; text-align: center;
+        }
+        .audio-btn:hover { border-color: #6366f1; color: #a5b4fc; }
+        .audio-btn.selected { border-color: #6366f1; background: rgba(99,102,241,0.15); color: #a5b4fc; }
+
+        /* FEEDBACK: Ambient color mode selector (Heonjung Kim) */
+        .ambient-selector { display: flex; gap: 6px; }
+        .ambient-mode-btn {
+            flex: 1; padding: 8px 4px; border-radius: 6px; font-size: 11px;
+            cursor: pointer; transition: all 0.2s; text-align: center; border: 1px solid transparent;
+            font-weight: 600;
+        }
+        .ambient-mode-btn[data-mode="standard"] { background: #1e293b; color: #94a3b8; }
+        .ambient-mode-btn[data-mode="rest"]     { background: #2a1f0e; color: #f59e0b; }
+        .ambient-mode-btn[data-mode="sleep"]    { background: #0a0a2e; color: #818cf8; }
+        .ambient-mode-btn[data-mode="active"]   { background: #0e2a1a; color: #34d399; }
+        .ambient-mode-btn.selected { border-color: #00d2ff; box-shadow: 0 0 8px rgba(0,210,255,0.3); }
+
+        /* FEEDBACK: Font size control (Heonjung Kim) */
+        .font-size-row { display: flex; align-items: center; gap: 8px; }
+        .font-size-row label { font-size: 11px; color: #64748b; flex: 1; }
+        .font-size-btn {
+            width: 30px; height: 30px; background: #1e293b; border: 1px solid #334155;
+            border-radius: 6px; color: #94a3b8; font-size: 16px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center; transition: all 0.2s;
+        }
+        .font-size-btn:hover { border-color: #00d2ff; color: #00d2ff; }
+
+        .slider-group { display: flex; flex-direction: column; gap: 6px; }
+        .slider-label-row { display: flex; justify-content: space-between; font-size: 13px; color: #94a3b8; }
+        .dash-slider { width: 100%; -webkit-appearance: none; height: 6px; background: #1e293b; border-radius: 3px; outline: none; }
+        .dash-slider::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #00d2ff; cursor: pointer; box-shadow: 0 0 10px #00d2ff; }
+
+        /* --- MAIN CONTROL PANEL --- */
+        .control-panel { flex: 1.2; display: flex; flex-direction: column; justify-content: center; align-items: center; padding-right: 30px; transition: margin-left 0.4s ease; }
+        .scu-container.drawer-active .control-panel { margin-left: 100px; }
+
+        .ai-orb { width: 95px; height: 95px; border-radius: 50%; background: radial-gradient(circle, #00d2ff 0%, rgba(11,15,25,0) 70%); margin-bottom: 30px; box-shadow: 0 0 30px rgba(0,210,255,0.2); transition: all 0.4s ease; }
+        .ai-orb.recording { animation: pulse-red 0.5s infinite alternate; background: radial-gradient(circle, #ef4444 0%, rgba(11,15,25,0) 70%); box-shadow: 0 0 40px rgba(239,68,68,0.4); }
+        .ai-orb.thinking  { animation: rotate-gold 0.8s infinite alternate; background: radial-gradient(circle, #f59e0b 0%, rgba(11,15,25,0) 70%); box-shadow: 0 0 35px rgba(245,158,11,0.4); }
+        .ai-orb.acting    { animation: shift-green 0.5s infinite alternate; background: radial-gradient(circle, #10b981 0%, rgba(11,15,25,0) 70%); box-shadow: 0 0 35px rgba(16,185,129,0.4); }
+
+        .prompt-window { min-height: 80px; width: 100%; display: flex; justify-content: center; align-items: center; margin-bottom: 20px; position: relative; padding: 0 15px; }
+        /* FEEDBACK: Font size adjustable (Heonjung Kim) */
+        .ai-prompt { font-size: 16px; font-weight: 400; color: #f1f5f9; text-align: center; line-height: 1.5; position: absolute; transition: all 0.5s ease-in-out; opacity: 0; transform: translateY(10px); width: 90%; }
+        .ai-prompt.active-swipe { opacity: 1; transform: translateY(0); }
+        .transcript-subtext { font-size: 14px; color: #94a3b8; margin-bottom: 35px; font-style: italic; text-align: center; max-width: 400px; min-height: 20px; }
+
+        .speak-btn { background-color: transparent; color: #00d2ff; border: 1px solid rgba(0,210,255,0.4); padding: 18px 50px; border-radius: 50px; cursor: pointer; font-weight: 600; font-size: 14px; letter-spacing: 2px; transition: all 0.2s ease; text-transform: uppercase; box-shadow: 0 4px 20px rgba(0,0,0,0.4); user-select: none; }
+
+        /* --- SEAT VISUALIZER --- */
+        .visualizer-panel { flex: 0.8; border-left: 1px solid #1e293b; background-image: linear-gradient(rgba(255,255,255,0.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.03) 1px, transparent 1px); background-size: 22px 22px; background-color: #04060a; border-radius: 0 14px 14px 0; display: flex; justify-content: center; align-items: center; }
+        .seat-assembly-core { position: relative; width: 300px; height: 300px; }
+
+        .seat-cushion-core  { position: absolute; width: 110px; height: 16px; border: 2px solid #00d2ff; background: #04060a; border-radius: 6px; bottom: 110px; left: 95px; box-shadow: 0 0 15px rgba(0,210,255,0.3); transition: transform 0.6s cubic-bezier(0.25,1,0.5,1), width 0.6s cubic-bezier(0.25,1,0.5,1), border-color 0.4s ease; z-index: 2; }
+        .seat-backrest-profile { position: absolute; width: 16px; height: 120px; border: 2px solid #00d2ff; background: #04060a; border-radius: 6px; bottom: 122px; left: 82px; transform-origin: bottom right; transform: rotate(-5deg); box-shadow: 0 0 15px rgba(0,210,255,0.3); transition: transform 0.6s cubic-bezier(0.25,1,0.5,1), border-color 0.4s ease; z-index: 3; }
+        .seat-headrest { position: absolute; width: 24px; height: 24px; border: 2px solid #00d2ff; background: #04060a; border-radius: 6px; top: -28px; left: -4px; box-shadow: 0 0 15px rgba(0,210,255,0.3); transition: transform 0.4s ease; }
+        .seat-legrest-link { position: absolute; width: 16px; height: 55px; border: 2px solid #00d2ff; background: #04060a; border-radius: 6px; bottom: 53px; left: 202px; transform-origin: top left; transform: rotate(0deg); box-shadow: 0 0 15px rgba(0,210,255,0.3); transition: transform 0.6s cubic-bezier(0.25,1,0.5,1), border-color 0.4s ease; z-index: 1; }
+        .lumbar-heat-glow { position: absolute; width: 26px; height: 45px; background: radial-gradient(circle, rgba(239,68,68,0.5) 0%, transparent 75%); filter: blur(5px); bottom: 15px; left: -6px; opacity: 0; transition: opacity 0.6s ease; pointer-events: none; }
+
+        .vibrating { border-color: #ef4444 !important; box-shadow: 0 0 20px rgba(239,68,68,0.4) !important; background: linear-gradient(to bottom, rgba(239,68,68,0.05) 0%, rgba(239,68,68,0.7) 50%, rgba(239,68,68,0.05) 100%) !important; background-size: 100% 200% !important; animation: rolling-massage-wave 2s linear infinite alternate !important; }
+        .fatigue-warning-pulse { animation: cushion-burn 0.4s infinite alternate !important; border-color: #f87171 !important; box-shadow: 0 0 25px rgba(239,68,68,0.8) !important; }
+
+        /* FEEDBACK: Ambient border glow on seat visualizer (Heonjung Kim) */
+        .visualizer-panel.ambient-sleep  { border-color: #3730a3; background-color: #03030f; }
+        .visualizer-panel.ambient-rest   { border-color: #92400e; background-color: #0d0600; }
+        .visualizer-panel.ambient-active { border-color: #065f46; background-color: #020d05; }
+
+        @keyframes cushion-burn { 0% { opacity: 0.7; } 100% { opacity: 1; background: #3b111a; } }
+        @keyframes rolling-massage-wave { 0% { background-position: 0% 0%; } 100% { background-position: 0% 100%; } }
+        @keyframes pulse-red  { 0% { transform: scale(1); } 100% { transform: scale(1.06); } }
+        @keyframes rotate-gold { 0% { transform: scale(1); } 100% { transform: scale(1.04); filter: brightness(1.1); } }
+        @keyframes shift-green { 0% { transform: translateY(0); } 100% { transform: translateY(-5px); } }
+    </style>
+</head>
+<body>
+    <!-- FEEDBACK: Action confirmation toast (Heonjung Kim) -->
+    <div class="action-toast" id="action-toast">✅ Adjustment applied</div>
+
+    <div class="scu-container" id="container-root">
+
+        <!-- VIDEO LAYER -->
+        <div class="video-overlay" id="preflight-video-frame">
+            <button class="video-skip-btn" onclick="terminateWelcomeVideo()">⏩ Skip Intro</button>
+            <video class="video-player-canvas" id="cabin-media-player" autoplay muted playsinline onended="terminateWelcomeVideo()">
+                <source src="static/onboarding.mp4" type="video/mp4">
+            </video>
+        </div>
+
+        <!-- PASSENGER SURVEY — Step-by-step (FEEDBACK: Heonjung Kim) -->
+        <div class="survey-overlay hidden" id="survey-modal">
+            <div class="survey-card">
+                <div class="survey-header">
+                    <h2>Passenger Onboarding</h2>
+                    <p>Customize your RECARO Smart Cabin profile</p>
+                    <!-- FEEDBACK: Step dots — one function per screen (Heonjung Kim) -->
+                    <div class="survey-steps" style="margin-top:10px;">
+                        <div class="step-dot active" id="dot-1"></div>
+                        <div class="step-dot" id="dot-2"></div>
+                        <div class="step-dot" id="dot-3"></div>
+                    </div>
+                </div>
+
+                <!-- STEP 1: Name & Age -->
+                <div class="survey-step-panel visible" id="step-1">
+                    <div class="form-group">
+                        <label>👤 Full Name</label>
+                        <input type="text" id="p-name" placeholder="e.g. John Doe" value="John">
+                    </div>
+                    <div class="form-group">
+                        <label>🎂 Age</label>
+                        <input type="number" id="p-age" placeholder="e.g. 65" value="65">
+                    </div>
+                    <div class="step-nav-row">
+                        <button class="step-next-btn" onclick="goToStep(2)">Next →</button>
+                    </div>
+                </div>
+
+                <!-- STEP 2: Gender (FEEDBACK: Heonjung Kim) -->
+                <div class="survey-step-panel" id="step-2">
+                    <div class="form-group">
+                        <label>⚧ Gender</label>
+                        <div class="gender-selector">
+                            <div class="gender-btn" id="gb-male"   onclick="selectGender('Male')">♂ Male</div>
+                            <div class="gender-btn" id="gb-female" onclick="selectGender('Female')">♀ Female</div>
+                            <div class="gender-btn" id="gb-other"  onclick="selectGender('Other')">◎ Other</div>
+                        </div>
+                    </div>
+                    <div class="step-nav-row">
+                        <button class="step-back-btn" onclick="goToStep(1)">← Back</button>
+                        <button class="step-next-btn" onclick="goToStep(3)">Next →</button>
+                    </div>
+                </div>
+
+                <!-- STEP 3: Health Condition — emoji buttons (FEEDBACK: Mijung Cho + Heonjung Kim) -->
+                <div class="survey-step-panel" id="step-3">
+                    <div class="form-group">
+                        <label>💊 Health Conditions</label>
+                        <div class="condition-options">
+                            <div class="condition-btn" id="cond-none"        onclick="selectCondition('none')">
+                                <span class="cond-emoji">✅</span>None / Healthy
+                            </div>
+                            <div class="condition-btn" id="cond-cervical"    onclick="selectCondition('cervical_disc')">
+                                <span class="cond-emoji">🦴</span>Neck / Cervical
+                            </div>
+                            <div class="condition-btn" id="cond-lower_back"  onclick="selectCondition('lower_back')">
+                                <span class="cond-emoji">🔥</span>Lower Back
+                            </div>
+                            <div class="condition-btn" id="cond-knee"        onclick="selectCondition('knee_pain')">
+                                <span class="cond-emoji">🦵</span>Knee Pain
+                            </div>
+                            <div class="condition-btn" id="cond-circulation" onclick="selectCondition('circulation')">
+                                <span class="cond-emoji">🩸</span>Circulation / DVT
+                            </div>
+                            <div class="condition-btn" id="cond-other"       onclick="selectCondition('other')">
+                                <span class="cond-emoji">⚕️</span>Other
+                            </div>
+                        </div>
+                    </div>
+                    <div class="step-nav-row">
+                        <button class="step-back-btn" onclick="goToStep(2)">← Back</button>
+                        <button class="survey-submit-btn" onclick="submitOnboardingData()">Initialize Suite ✦</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DASHBOARD DRAWER -->
+        <div class="dashboard-drawer" id="drawer">
+            <div class="drawer-toggle-tab" onclick="toggleDashboard()">⚙️</div>
+
+            <!-- Cabin Presets -->
+            <div class="dashboard-section">
+                <div class="dashboard-title">Cabin Presets</div>
+                <div class="preset-grid">
+                    <button class="dash-btn" id="btn-sleep"    onclick="triggerPreset('sleep')">💤 Sleep</button>
+                    <button class="dash-btn" id="btn-massage"  onclick="triggerPreset('massage')">🔴 Massage</button>
+                    <button class="dash-btn" id="btn-relief"   onclick="triggerPreset('relief')">🔥 Relief</button>
+                    <button class="dash-btn" id="btn-exit"     onclick="triggerPreset('exit')">🚪 Exit Assist</button>
+                    <button class="dash-btn" id="btn-extended" onclick="triggerPreset('extended_exit')">🚀 Ext Exit</button>
+                    <button class="dash-btn" id="btn-reset"    onclick="triggerPreset('reset')">🔄 Reset</button>
+                    <button class="dash-btn" id="btn-autoshift" style="grid-column: span 2;" onclick="toggleAutoShift()">🔄 Auto Shift Motion</button>
+                    <button class="fatigue-btn" style="grid-column: span 2; margin-top: 5px;" onclick="simulateFatigueSensor()">⚠️ Fatigue Simulation</button>
+                </div>
+            </div>
+
+            <!-- FEEDBACK: Condition-specific presets (Mijung Cho) -->
+            <div class="dashboard-section">
+                <div class="dashboard-title">Health Presets 💊</div>
+                <div class="condition-preset-grid">
+                    <button class="cond-preset-btn" onclick="triggerConditionPreset('cervical_disc')">
+                        <span class="p-emoji">🦴</span>Neck / Cervical
+                    </button>
+                    <button class="cond-preset-btn" onclick="triggerConditionPreset('lower_back')">
+                        <span class="p-emoji">🔥</span>Lower Back
+                    </button>
+                    <button class="cond-preset-btn" onclick="triggerConditionPreset('knee_pain')">
+                        <span class="p-emoji">🦵</span>Knee Relief
+                    </button>
+                    <button class="cond-preset-btn" onclick="triggerConditionPreset('circulation')">
+                        <span class="p-emoji">🩸</span>Circulation
+                    </button>
+                </div>
+            </div>
+
+            <!-- FEEDBACK: Sleep audio selector (Heonjung Kim) -->
+            <div class="dashboard-section">
+                <div class="dashboard-title">Sleep Audio 🎵</div>
+                <div class="audio-selector">
+                    <button class="audio-btn" id="audio-none"       onclick="selectAudio('none')">🔇 Off</button>
+                    <button class="audio-btn" id="audio-nature"     onclick="selectAudio('nature')">🌿 Nature</button>
+                    <button class="audio-btn" id="audio-water"      onclick="selectAudio('water')">💧 Water</button>
+                    <button class="audio-btn" id="audio-white_noise" onclick="selectAudio('white_noise')">〰 White</button>
+                </div>
+            </div>
+
+            <!-- FEEDBACK: Ambient color mode selector (Heonjung Kim) -->
+            <div class="dashboard-section">
+                <div class="dashboard-title">Ambient Mode 🎨</div>
+                <div class="ambient-selector">
+                    <button class="ambient-mode-btn selected" data-mode="standard" onclick="setAmbientMode('standard')">☀️ Std</button>
+                    <button class="ambient-mode-btn" data-mode="rest"     onclick="setAmbientMode('rest')">🌅 Rest</button>
+                    <button class="ambient-mode-btn" data-mode="sleep"    onclick="setAmbientMode('sleep')">🌙 Sleep</button>
+                    <button class="ambient-mode-btn" data-mode="active"   onclick="setAmbientMode('active')">⚡ Active</button>
+                </div>
+            </div>
+
+            <!-- FEEDBACK: Font size control (Heonjung Kim) -->
+            <div class="dashboard-section">
+                <div class="dashboard-title">Display 🔤</div>
+                <div class="font-size-row">
+                    <label>Text Size</label>
+                    <button class="font-size-btn" onclick="adjustFontSize(-1)">A−</button>
+                    <button class="font-size-btn" onclick="adjustFontSize(1)">A+</button>
+                </div>
+            </div>
+
+            <!-- Precision Sliders -->
+            <div class="dashboard-section">
+                <div class="dashboard-title">Precision Tuning</div>
+                <div class="slider-group">
+                    <div class="slider-label-row"><span>Backrest Tilt</span><span id="val-back">-5°</span></div>
+                    <input type="range" class="dash-slider" id="slide-back" min="-90" max="-5" value="-5" oninput="pushManualTelemetry()">
+                </div>
+                <div class="slider-group">
+                    <div class="slider-label-row"><span>Legrest Lift</span><span id="val-leg">0°</span></div>
+                    <input type="range" class="dash-slider" id="slide-leg" min="-90" max="0" value="0" oninput="pushManualTelemetry()">
+                </div>
+                <div class="slider-group">
+                    <div class="slider-label-row"><span>Cushion Length</span><span id="val-len">0mm</span></div>
+                    <input type="range" class="dash-slider" id="slide-len" min="0" max="30" value="0" oninput="pushManualTelemetry()">
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN CONTROL PANEL -->
+        <div class="control-panel">
+            <div class="ai-orb" id="orb"></div>
+            <div class="prompt-window">
+                <div class="ai-prompt active-swipe" id="prompt-text">How can I help you?</div>
+            </div>
+            <div class="transcript-subtext" id="sub-text"></div>
+            <button class="speak-btn" id="talk-trigger">Hold to Speak</button>
+        </div>
+
+        <!-- SEAT VISUALIZER -->
+        <div class="visualizer-panel" id="visualizer-panel">
+            <div class="seat-assembly-core" id="assembly">
+                <div class="seat-backrest-profile" id="backrest">
+                    <div class="seat-headrest" id="headrest"></div>
+                    <div class="lumbar-heat-glow" id="heat"></div>
+                </div>
+                <div class="seat-cushion-core" id="cushion"></div>
+                <div class="seat-legrest-link" id="legrest"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let mediaRecorder, audioChunks = [], swipeInterval, autoShiftInterval = null;
+        let currentFontSize = 16;
+        let selectedGender = "Unknown";
+        let selectedCondition = "none";
+        let selectedAudioMode = "none";
+
+        const talkBtn      = document.getElementById('talk-trigger');
+        const orb          = document.getElementById('orb');
+        const promptText   = document.getElementById('prompt-text');
+        const subText      = document.getElementById('sub-text');
+        const containerRoot = document.getElementById('container-root');
+        const drawer       = document.getElementById('drawer');
+        const surveyModal  = document.getElementById('survey-modal');
+        const videoOverlay = document.getElementById('preflight-video-frame');
+        const cabinVideo   = document.getElementById('cabin-media-player');
+        const visualizerPanel = document.getElementById('visualizer-panel');
+        const actionToast  = document.getElementById('action-toast');
+
+        // FEEDBACK: Confirmation toast (Heonjung Kim)
+        function showToast(message = "✅ Adjustment applied") {
+            actionToast.innerText = message;
+            actionToast.classList.add('visible');
+            setTimeout(() => actionToast.classList.remove('visible'), 2500);
+        }
+
+        // FEEDBACK: Font size adjustment (Heonjung Kim)
+        function adjustFontSize(delta) {
+            currentFontSize = Math.max(12, Math.min(24, currentFontSize + delta));
+            promptText.style.fontSize = currentFontSize + 'px';
+            subText.style.fontSize   = Math.max(11, currentFontSize - 2) + 'px';
+            showToast(`🔤 Text size: ${currentFontSize}px`);
+        }
+
+        // FEEDBACK: Ambient mode (Heonjung Kim)
+        function setAmbientMode(mode) {
+            document.body.className = `ambient-${mode}`;
+            containerRoot.className = containerRoot.className.replace(/ambient-\w+/g, '').trim();
+            containerRoot.classList.add(`ambient-${mode}`);
+            visualizerPanel.className = visualizerPanel.className.replace(/ambient-\w+/g, '').trim();
+            visualizerPanel.classList.add(`ambient-${mode}`);
+            document.querySelectorAll('.ambient-mode-btn').forEach(btn => {
+                btn.classList.toggle('selected', btn.dataset.mode === mode);
+            });
+            showToast(`🎨 ${mode.charAt(0).toUpperCase() + mode.slice(1)} mode`);
+        }
+
+        // FEEDBACK: Sleep audio selector (Heonjung Kim)
+        function selectAudio(type) {
+            selectedAudioMode = type;
+            document.querySelectorAll('.audio-btn').forEach(b => b.classList.remove('selected'));
+            document.getElementById(`audio-${type}`).classList.add('selected');
+            showToast(`🎵 Audio: ${type === 'none' ? 'Off' : type.replace('_',' ')}`);
+        }
+
+        // FEEDBACK: Step-by-step survey (Heonjung Kim)
+        function goToStep(n) {
+            [1,2,3].forEach(i => {
+                document.getElementById(`step-${i}`).classList.toggle('visible', i === n);
+                const dot = document.getElementById(`dot-${i}`);
+                dot.classList.toggle('active', i === n);
+                dot.classList.toggle('done', i < n);
+            });
+        }
+
+        // FEEDBACK: Gender selection (Heonjung Kim)
+        function selectGender(g) {
+            selectedGender = g;
+            ['male','female','other'].forEach(id => document.getElementById(`gb-${id}`).classList.remove('selected'));
+            document.getElementById(`gb-${g.toLowerCase()}`).classList.add('selected');
+        }
+
+        // FEEDBACK: Emoji-based condition selection (Mijung Cho + Heonjung Kim)
+        function selectCondition(key) {
+            selectedCondition = key;
+            document.querySelectorAll('.condition-btn').forEach(b => b.classList.remove('selected'));
+            document.getElementById(`cond-${key}`).classList.add('selected');
+        }
+
+        function toggleDashboard() { drawer.classList.toggle('open'); containerRoot.classList.toggle('drawer-active'); }
+
+        function terminateWelcomeVideo() {
+            if (!cabinVideo.paused) cabinVideo.pause();
+            videoOverlay.classList.add('hidden');
+            setTimeout(() => surveyModal.classList.remove('hidden'), 400);
+        }
+
+        async function submitOnboardingData() {
+            const nameVal = document.getElementById('p-name').value;
+            const ageVal  = document.getElementById('p-age').value;
+
+            try {
+                const res = await fetch('/api/survey', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        name: nameVal,
+                        age: ageVal,
+                        gender: selectedGender,       // FEEDBACK: gender field (Heonjung Kim)
+                        condition: selectedCondition   // FEEDBACK: condition key from emoji select (Mijung Cho)
+                    })
+                });
+                const data = await res.json();
+
+                // FEEDBACK: Show toast if condition preset was auto-applied (Mijung Cho)
+                if (data.auto_preset_applied) {
+                    showToast(`💊 ${data.auto_preset_applied} applied`);
+                }
+            } catch(e) { console.log("Local survey cache bypass active."); }
+
+            surveyModal.classList.add('hidden');
+            startSwipingPhrases();
+
+            fetch('/api/status')
+                .then(r => r.json())
+                .then(d => { updateSeatAnimation(d); syncSliders(d); applyAmbientFromState(d); })
+                .catch(() => updateSeatAnimation({ backrest_angle: -5, legrest_angle: 0, cushion_length: 0, cushion_height: 0 }));
+        }
+
+        // FEEDBACK: Condition preset trigger from dashboard (Mijung Cho)
+        async function triggerConditionPreset(conditionKey) {
+            killAutoShiftEngine(); stopSwipingPhrases();
+            orb.className = "ai-orb acting";
+
+            const CONDITION_LABELS = {
+                cervical_disc: { name: "Cervical Disc Relief", desc: "Gentle recline — reduced neck strain" },
+                lower_back:    { name: "Lower Back Relief",    desc: "Reclined with lumbar heat therapy" },
+                knee_pain:     { name: "Knee Relief",          desc: "Elevated legrest to reduce knee pressure" },
+                circulation:   { name: "Circulation Boost",    desc: "Elevated legs to improve blood flow" }
+            };
+            const CONDITION_STATES = {
+                cervical_disc: { backrest_angle: -25, legrest_angle: -15, cushion_length: 5,  lumbar_heat: false, massage_active: false, ambient_mode: "rest", sleep_audio: "none", active_preset: "Cervical Disc Relief" },
+                lower_back:    { backrest_angle: -45, legrest_angle: -30, cushion_length: 10, lumbar_heat: true,  massage_active: false, ambient_mode: "rest", sleep_audio: "none", active_preset: "Lower Back Relief" },
+                knee_pain:     { backrest_angle: -20, legrest_angle: -60, cushion_length: 10, lumbar_heat: false, massage_active: false, ambient_mode: "rest", sleep_audio: "none", active_preset: "Knee Relief" },
+                circulation:   { backrest_angle: -35, legrest_angle: -45, cushion_length: 15, lumbar_heat: false, massage_active: false, ambient_mode: "rest", sleep_audio: "none", active_preset: "Circulation Boost" }
+            };
+
+            const label = CONDITION_LABELS[conditionKey];
+            const state = CONDITION_STATES[conditionKey];
+            promptText.innerText = `${label.name} applied. ${label.desc}. 💙`;
+            subText.innerText = "Health Preset Triggered";
+
+            const res = await fetch('/api/preset_direct', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(state) });
+            const data = await res.json();
+            updateSeatAnimation(data); syncSliders(data); applyAmbientFromState(data);
+            showToast(`💊 ${label.name}`);  // FEEDBACK: confirmation toast (Heonjung Kim)
+        }
+
+        // FEEDBACK: Ambient mode from state (Heonjung Kim)
+        function applyAmbientFromState(state) {
+            if (state.ambient_mode) setAmbientMode(state.ambient_mode);
+        }
+
+        function toggleAutoShift() {
+            const autoBtn = document.getElementById('btn-autoshift');
+            if (autoShiftInterval !== null) {
+                killAutoShiftEngine();
+                promptText.innerText = "Automatic passive micro-adjustments deactivated.";
+                orb.className = "ai-orb"; return;
+            }
+            stopSwipingPhrases();
+            autoBtn.classList.add('auto-active');
+            orb.className = "ai-orb acting";
+            promptText.innerText = "Continuous Passive Motion active. Shifting frame 5° every 10s. 🔄🧘";
+            subText.innerText = "Micro-Kinematic Engine: Running";
+
+            let cycleStateForward = true;
+            autoShiftInterval = setInterval(async () => {
+                let currentBack = parseInt(document.getElementById('slide-back').value);
+                let currentLeg  = parseInt(document.getElementById('slide-leg').value);
+                if (cycleStateForward) { currentBack -= 5; currentLeg -= 5; if (currentBack <= -35) cycleStateForward = false; }
+                else { currentBack += 5; currentLeg += 5; if (currentBack >= -5) cycleStateForward = true; }
+                document.getElementById('slide-back').value = currentBack;
+                document.getElementById('slide-leg').value  = currentLeg;
+                document.getElementById('val-back').innerText = `${currentBack}°`;
+                document.getElementById('val-leg').innerText  = `${currentLeg}°`;
+                const res  = await fetch('/api/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backrest_angle: currentBack, legrest_angle: currentLeg, cushion_length: document.getElementById('slide-len').value }) });
+                const data = await res.json(); updateSeatAnimation(data);
+            }, 10000);
+        }
+
+        function killAutoShiftEngine() {
+            if (autoShiftInterval !== null) { clearInterval(autoShiftInterval); autoShiftInterval = null; document.getElementById('btn-autoshift').classList.remove('auto-active'); subText.innerText = ""; }
+        }
+
+        async function simulateFatigueSensor() {
+            killAutoShiftEngine(); stopSwipingPhrases(); toggleDashboard();
+            const cushionEl = document.getElementById('cushion'); cushionEl.classList.add('fatigue-warning-pulse');
+            orb.className = "ai-orb thinking"; promptText.innerText = "Analyzing pressure maps..."; subText.innerText = "SENSOR ALERT: Pelvic peak values exceeded threshold.";
+            const res  = await fetch('/api/simulate_fatigue_direct', { method: 'POST' });
+            const data = await res.json();
+            promptText.innerText = data.response; orb.className = "ai-orb acting";
+            if (data.state) updateSeatAnimation(data.state);
+            setTimeout(() => cushionEl.classList.remove('fatigue-warning-pulse'), 10000);
+        }
+
+        async function triggerPreset(type) {
+            killAutoShiftEngine(); stopSwipingPhrases();
+            orb.className = "ai-orb acting";
+            let targetState = {}; let feedbackMessage = "";
+
+            if (type === 'sleep') {
+                targetState = { backrest_angle: -90, legrest_angle: -90, cushion_length: 15, lumbar_heat: false, massage_active: false, ambient_mode: "sleep", sleep_audio: selectedAudioMode !== 'none' ? selectedAudioMode : 'nature', active_preset: "Flat Bed" };
+                feedbackMessage = "Suite converting to full flat bed. Sleep audio activated. 🌌✨";
+            } else if (type === 'massage') {
+                const bVal = document.getElementById('slide-back').value; const lVal = document.getElementById('slide-leg').value; const lenVal = document.getElementById('slide-len').value;
+                targetState = { backrest_angle: bVal, legrest_angle: lVal, cushion_length: lenVal, lumbar_heat: false, massage_active: true, ambient_mode: "rest", sleep_audio: "none", active_preset: "Massage Active" };
+                feedbackMessage = "Deep-tissue wellness massage activated. 💆🔴";
+            } else if (type === 'relief') {
+                targetState = { backrest_angle: -45, legrest_angle: -45, cushion_length: 0, lumbar_heat: true, massage_active: false, ambient_mode: "rest", sleep_audio: "none", active_preset: "Relief" };
+                feedbackMessage = "Relief preset applied. Relaxing angles, activating lumbar heat. 🔥";
+            } else if (type === 'exit') {
+                targetState = { backrest_angle: -5, legrest_angle: 0, cushion_length: 0, lumbar_heat: false, massage_active: false, ambient_mode: "active", sleep_audio: "none", active_preset: "Exit Assist" };
+                feedbackMessage = "Shifting seat forward for effortless standing. 🚀";
+            } else if (type === 'extended_exit') {
+                targetState = { backrest_angle: -5, legrest_angle: 0, cushion_length: 30, lumbar_heat: false, massage_active: false, ambient_mode: "active", sleep_audio: "none", active_preset: "Extended Exit" };
+                feedbackMessage = "Extended Exit: seat upright, cushion extended. 🚀";
+            } else {
+                targetState = { backrest_angle: -5, legrest_angle: 0, cushion_length: 0, lumbar_heat: false, massage_active: false, ambient_mode: "standard", sleep_audio: "none", active_preset: "Standard" };
+                feedbackMessage = "Seat returned to standard upright configuration. ☀️";
+                setTimeout(() => { videoOverlay.classList.remove('hidden'); cabinVideo.muted = true; cabinVideo.currentTime = 0; cabinVideo.play().catch(() => {}); }, 1200);
+            }
+
+            promptText.innerText = feedbackMessage;
+            subText.innerText = "Dashboard Preset Triggered";
+            const res  = await fetch('/api/preset_direct', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(targetState) });
+            const data = await res.json(); updateSeatAnimation(data); syncSliders(data); applyAmbientFromState(data);
+            showToast(`✅ ${targetState.active_preset}`);  // FEEDBACK: confirmation toast (Heonjung Kim)
+        }
+
+        async function pushManualTelemetry() {
+            killAutoShiftEngine(); stopSwipingPhrases();
+            const bVal = document.getElementById('slide-back').value; const lVal = document.getElementById('slide-leg').value; const lenVal = document.getElementById('slide-len').value;
+            document.getElementById('val-back').innerText = `${bVal}°`; document.getElementById('val-leg').innerText = `${lVal}°`; document.getElementById('val-len').innerText = `${lenVal}mm`;
+            const res  = await fetch('/api/manual', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ backrest_angle: bVal, legrest_angle: lVal, cushion_length: lenVal }) });
+            const data = await res.json(); updateSeatAnimation(data);
+        }
+
+        const multilingualQueries = ["How can I help you?", "Wie kann ich Ihnen helfen?", "¿Cómo puedo ayudarte?", "Comment puis-je vous aider?"];
+        let currentSwipeIndex = 0;
+        function startSwipingPhrases() { swipeInterval = setInterval(() => { if(autoShiftInterval===null && orb.className==="ai-orb") { promptText.classList.remove('active-swipe'); setTimeout(() => { currentSwipeIndex = (currentSwipeIndex+1) % multilingualQueries.length; promptText.innerText = multilingualQueries[currentSwipeIndex]; promptText.classList.add('active-swipe'); }, 500); } }, 4000); }
+        function stopSwipingPhrases() { clearInterval(swipeInterval); }
+
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+            mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm' });
+            mediaRecorder.ondataavailable = event => audioChunks.push(event.data);
+            mediaRecorder.onstop = async () => { const blob = new Blob(audioChunks, { type: 'audio/webm' }); audioChunks = []; await sendVoicePayload(blob); };
+        }).catch(err => {});
+
+        talkBtn.addEventListener('mousedown', () => { if(mediaRecorder && mediaRecorder.state !== "recording") { killAutoShiftEngine(); stopSwipingPhrases(); mediaRecorder.start(); orb.className = "ai-orb recording"; promptText.innerText = "Listening..."; subText.innerText = ""; } });
+        talkBtn.addEventListener('mouseup',   () => { if(mediaRecorder && mediaRecorder.state === "recording") { mediaRecorder.stop(); orb.className = "ai-orb thinking"; promptText.innerText = "Decoding Voice Audio..."; } });
+
+        async function sendVoicePayload(blob) {
+            const formData = new FormData(); formData.append('audio', blob);
+            // FEEDBACK: Pass source type — default 'screen'; can be changed to 'headrest' when headrest mic is connected (Hyunja Kim)
+            formData.append('source', 'screen');
+            const res  = await fetch('/api/voice', { method: 'POST', body: formData });
+            const data = await res.json();
+            if (data.user_said) subText.innerText = `You said: "${data.user_said}"`;
+            promptText.innerText = data.response; orb.className = data.mcp_triggered ? "ai-orb acting" : "ai-orb";
+            if (data.state) { updateSeatAnimation(data.state); syncSliders(data.state); applyAmbientFromState(data.state); }
+            if (data.mcp_triggered) showToast(`✅ ${data.state?.active_preset || 'Applied'}`);  // FEEDBACK: toast (Heonjung Kim)
+            if(!data.mcp_triggered) setTimeout(() => { if(orb.className==="ai-orb" && autoShiftInterval===null) startSwipingPhrases(); }, 6000);
+        }
+
+        function syncSliders(state) {
+            document.getElementById('slide-back').value = state.backrest_angle; document.getElementById('slide-leg').value = state.legrest_angle; document.getElementById('slide-len').value = state.cushion_length;
+            document.getElementById('val-back').innerText = `${state.backrest_angle}°`; document.getElementById('val-leg').innerText = `${state.legrest_angle}°`; document.getElementById('val-len').innerText = `${state.cushion_length}mm`;
+        }
+
+        function updateSeatAnimation(state) {
+            const back = document.getElementById('backrest'); const cushion = document.getElementById('cushion'); const leg = document.getElementById('legrest'); const heat = document.getElementById('heat');
+            const backRotation = parseInt(state.backrest_angle || -5); const legRotation = parseInt(state.legrest_angle || 0); const lenShift = parseInt(state.cushion_length || 0);
+            const cushionHeight = parseInt(state.cushion_height || 0);
+            const verticalReclineDrop = (Math.abs(backRotation + 5) / 85) * 45;
+            const forwardTrackGliding = (Math.abs(backRotation + 5) / 85) * 60;
+            cushion.style.width = `${110 + lenShift}px`;
+            cushion.style.transform = `translate(${forwardTrackGliding}px, ${cushionHeight + verticalReclineDrop}px)`;
+            back.style.transform = `translate(${forwardTrackGliding}px, ${cushionHeight + verticalReclineDrop}px) rotate(${backRotation + 5}deg)`;
+            leg.style.transform = `translate(${forwardTrackGliding + lenShift}px, ${cushionHeight + verticalReclineDrop}px) rotate(${legRotation}deg)`;
+            heat.style.opacity = state.lumbar_heat ? "1" : "0";
+            if (state.massage_active) { back.classList.add('vibrating'); cushion.classList.add('vibrating'); }
+            else { back.classList.remove('vibrating'); cushion.classList.remove('vibrating'); }
+        }
+
+        document.addEventListener("DOMContentLoaded", () => {
+            cabinVideo.muted = true; cabinVideo.autoplay = true; cabinVideo.playsInline = true;
+            const triggerPlayback = cabinVideo.play();
+            if (triggerPlayback !== undefined) {
+                triggerPlayback.catch(() => setTimeout(() => terminateWelcomeVideo(), 1500));
+            }
+        });
+    </script>
+</body>
+</html>
